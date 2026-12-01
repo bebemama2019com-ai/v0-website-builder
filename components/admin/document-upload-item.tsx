@@ -6,7 +6,18 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FileText, Download, Trash2 } from "lucide-react"
-import { getDocumentByType, getDocumentUrl } from "@/lib/documents"
+import { DOCUMENTS_BUCKET, getDocumentByType, getDocumentUrl } from "@/lib/documents"
+import { createBrowserClient } from "@/lib/supabase/client"
+
+/** Parses a JSON response, turning non-JSON error pages into a readable message. */
+async function readJson(response: Response) {
+  const text = await response.text()
+  try {
+    return JSON.parse(text)
+  } catch {
+    return { error: `Сървърът върна грешка ${response.status}: ${text.slice(0, 100)}` }
+  }
+}
 import { DocumentHeaderEditor, type DocumentPageInfo } from "@/components/admin/document-header-editor"
 
 interface DocumentItemProps {
@@ -60,19 +71,29 @@ export default function DocumentUploadItem({
 
     setUploading(true)
     try {
-      const formData = new FormData()
-      formData.append("file", file)
-      formData.append("documentType", documentType)
-
-      const response = await fetch("/api/admin/upload-document", {
+      // 1. Ask the server for a signed upload slot (small JSON request).
+      const prepare = await fetch("/api/admin/upload-document", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ documentType, fileName: file.name, fileType: file.type, fileSize: file.size }),
       })
+      const slot = await readJson(prepare)
+      if (!prepare.ok) throw new Error(slot.error || "Upload failed")
 
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || "Upload failed")
-      }
+      // 2. Send the file straight to Supabase Storage, bypassing Vercel's request size limit.
+      const { error: uploadError } = await createBrowserClient()
+        .storage.from(DOCUMENTS_BUCKET)
+        .uploadToSignedUrl(slot.filePath, slot.token, file, { contentType: file.type })
+      if (uploadError) throw new Error(uploadError.message)
+
+      // 3. Tell the server to publish the new file.
+      const finalize = await fetch("/api/admin/upload-document", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ documentType, filePath: slot.filePath, fileName: file.name, fileSize: file.size }),
+      })
+      const result = await readJson(finalize)
+      if (!finalize.ok) throw new Error(result.error || "Upload failed")
 
       onFileUploaded()
     } catch (error) {
