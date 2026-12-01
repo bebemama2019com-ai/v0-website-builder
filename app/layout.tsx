@@ -1,17 +1,9 @@
 import type React from "react"
 import type { Metadata } from "next"
-import { Nunito } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { Suspense } from "react"
 import { LanguageProvider } from "@/lib/i18n/language-context"
 import "./globals.css"
-
-const nunito = Nunito({
-  subsets: ["latin", "cyrillic"],
-  weight: ["300", "400", "600", "700", "800"],
-  variable: "--font-nunito",
-  display: "swap",
-})
 
 export const metadata: Metadata = {
   title: "Детска Градина 202 - Където децата растат и се развиват",
@@ -29,7 +21,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="bg">
-      <body className={`font-sans ${nunito.variable} antialiased`}>
+      <head>
+        {/* Nunito is self-hosted (see globals.css) so builds don't depend on Google Fonts. */}
+        <link rel="preload" href="/fonts/nunito-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </head>
+      <body className="font-sans antialiased">
         <LanguageProvider>
           <Suspense fallback={null}>{children}</Suspense>
         </LanguageProvider>
